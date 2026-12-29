@@ -1,0 +1,77 @@
+name: Выдать доступ
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Идентификатор
+        required: true
+      hours:
+        description: Часов (0 = закрыть, можно написать навсегда)
+        required: true
+  push:
+    paths: [list.txt]
+  schedule:
+    - cron: "17 * * * *"
+permissions:
+  contents: write
+concurrency: access
+jobs:
+  panel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - shell: python
+        env:
+          ID: ${{ inputs.id }}
+          HOURS: ${{ inputs.hours }}
+        run: |
+          import os, re, subprocess
+          from datetime import datetime, timedelta, timezone
+          msk = timezone(timedelta(hours=3))
+          now = datetime.now(msk)
+          fmt = "%Y-%m-%d %H:%M"
+          lines = open("list.txt", encoding="utf-8-sig").read().splitlines()
+          phone = os.environ.get("ID", "").strip().lower()
+          if phone:
+              if not re.fullmatch(r"[0-9a-f]{6,32}", phone):
+                  raise SystemExit("Неверный идентификатор")
+              hours = os.environ["HOURS"].strip().lower()
+              if hours == "навсегда":
+                  value = hours
+              elif re.fullmatch(r"\d{1,6}", hours):
+                  value = (now + timedelta(hours=int(hours))).strftime(fmt) if int(hours) else "0"
+              else:
+                  raise SystemExit("В часах нужно число или навсегда")
+              note, keep = "", []
+              for line in lines:
+                  if line.partition("#")[0].split("=")[0].strip().lower() == phone:
+                      note = line.partition("#")[2].strip()
+                  else:
+                      keep.append(line)
+              lines = keep + [f"{phone} = {value}" + (f"  # {note}" if note else "")]
+              open("list.txt", "w", encoding="utf-8").write("\n".join(lines) + "\n")
+          rows = []
+          for line in lines:
+              data, _, note = line.partition("#")
+              if "=" not in data:
+                  continue
+              who, value = (x.strip() for x in data.split("=", 1))
+              if value.lower() == "навсегда":
+                  status = "✅ навсегда"
+              else:
+                  try:
+                      end = datetime.strptime(value, fmt).replace(tzinfo=msk)
+                  except ValueError:
+                      end = now
+                  left = int((end - now).total_seconds() // 60)
+                  status = f"✅ осталось {left // 60} ч {left % 60} мин (до {value})" if left > 0 else "⛔ неактивно"
+              rows.append(f"| {who} {note.strip()} | {status} |")
+          table = ["# Доступ AURI", "", "| Кто | Статус |", "|---|---|", *rows, "", f"Обновлено: {now.strftime(fmt)} МСК"]
+          open("README.md", "w", encoding="utf-8").write("\n".join(table) + "\n")
+          git = ["git", "-c", "user.name=auri", "-c", "user.email=auri@users.noreply.github.com"]
+          subprocess.run(["git", "add", "list.txt", "README.md"], check=True)
+          if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode:
+              subprocess.run(git + ["commit", "-m", "access"], check=True)
+              subprocess.run(git + ["push"], check=True)
