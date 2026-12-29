@@ -1,3 +1,7 @@
-# AURI access backend
+# Доступ AURI
 
-Private access list and access-management workflow.
+| Кто | Статус |
+|---|---|
+| 7c9e47a891be4bbf  | ⛔ неактивно |
+
+Обновлено: 2026-12-29 19:16 МСК
