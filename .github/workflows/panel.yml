@@ -3,11 +3,23 @@ on:
   workflow_dispatch:
     inputs:
       id:
-        description: Идентификатор
+        description: Идентификатор устройства
         required: true
-      hours:
-        description: Часов (0 = закрыть, можно написать навсегда)
+        type: string
+      mode:
+        description: Что сделать с доступом
         required: true
+        type: choice
+        options:
+          - Заблокировать
+          - Навсегда
+          - Часы
+          - Дни
+      amount:
+        description: Количество часов или дней (для режима Часы или Дни)
+        required: false
+        default: "24"
+        type: string
   push:
     paths: [list.txt]
   schedule:
@@ -25,7 +37,8 @@ jobs:
       - shell: python
         env:
           ID: ${{ inputs.id }}
-          HOURS: ${{ inputs.hours }}
+          MODE: ${{ inputs.mode }}
+          AMOUNT: ${{ inputs.amount }}
         run: |
           import os, re, subprocess
           from datetime import datetime, timedelta, timezone
@@ -37,13 +50,19 @@ jobs:
           if phone:
               if not re.fullmatch(r"[0-9a-f]{6,32}", phone):
                   raise SystemExit("Неверный идентификатор")
-              hours = os.environ["HOURS"].strip().lower()
-              if hours == "навсегда":
-                  value = hours
-              elif re.fullmatch(r"\d{1,6}", hours):
-                  value = (now + timedelta(hours=int(hours))).strftime(fmt) if int(hours) else "0"
+              mode = os.environ.get("MODE", "").strip()
+              amount = os.environ.get("AMOUNT", "").strip()
+              if mode == "Навсегда":
+                  value = "навсегда"
+              elif mode == "Заблокировать":
+                  value = "0"
+              elif mode in ("Часы", "Дни"):
+                  if not re.fullmatch(r"\d{1,6}", amount):
+                      raise SystemExit("Укажите целое число часов или дней")
+                  hours = int(amount) * (24 if mode == "Дни" else 1)
+                  value = (now + timedelta(hours=hours)).strftime(fmt) if hours else "0"
               else:
-                  raise SystemExit("В часах нужно число или навсегда")
+                  raise SystemExit("Не выбран режим доступа")
               note, keep = "", []
               for line in lines:
                   if line.partition("#")[0].split("=")[0].strip().lower() == phone:
