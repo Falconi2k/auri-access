@@ -3,14 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       id:
-        description: Идентификатор устройства
-        required: true
+        description: Идентификатор устройства (оставь пустым для обновления отчёта)
+        required: false
         type: string
       mode:
         description: Что сделать с доступом
-        required: true
+        required: false
         type: choice
         options:
+          - Только отчёт
           - Заблокировать
           - Навсегда
           - Часы
@@ -47,10 +48,10 @@ jobs:
           fmt = "%Y-%m-%d %H:%M"
           lines = open("list.txt", encoding="utf-8-sig").read().splitlines()
           phone = os.environ.get("ID", "").strip().lower()
-          if phone:
+          mode = os.environ.get("MODE", "").strip()
+          if phone and mode != "Только отчёт":
               if not re.fullmatch(r"[0-9a-f]{6,32}", phone):
                   raise SystemExit("Неверный идентификатор")
-              mode = os.environ.get("MODE", "").strip()
               amount = os.environ.get("AMOUNT", "").strip()
               if mode == "Навсегда":
                   value = "навсегда"
@@ -78,19 +79,26 @@ jobs:
                   continue
               who, value = (x.strip() for x in data.split("=", 1))
               if value.lower() == "навсегда":
-                  status = "✅ навсегда"
+                  status = "♾️ Бессрочно"
               else:
                   try:
                       end = datetime.strptime(value, fmt).replace(tzinfo=msk)
                   except ValueError:
                       end = now
                   left = int((end - now).total_seconds() // 60)
-                  status = f"✅ осталось {left // 60} ч {left % 60} мин (до {value})" if left > 0 else "⛔ неактивно"
+                  if left > 0:
+                      days, rem = divmod(left, 1440)
+                      hours, minutes = divmod(rem, 60)
+                      status = f"✅ Осталось {days} дн. {hours} ч. {minutes} мин. (до {value} МСК)"
+                  else:
+                      status = "⛔ Заблокирован / срок истёк"
               rows.append(f"| {who} {note.strip()} | {status} |")
-          table = ["# Доступ AURI", "", "| Кто | Статус |", "|---|---|", *rows, "", f"Обновлено: {now.strftime(fmt)} МСК"]
-          open("README.md", "w", encoding="utf-8").write("\n".join(table) + "\n")
+          report = ["# Отчёт по доступам AURI", "", f"Обновлено: {now.strftime(fmt)} МСК", "", f"Всего записей: {len(rows)}", "", "| ID устройства | Состояние и оставшееся время |", "|---|---|", *rows, ""]
+          open("REPORT.md", "w", encoding="utf-8").write("\n".join(report))
+          index = ["# Управление доступом AURI", "", "Для выдачи или блокировки доступа открой раздел Actions и запусти workflow «Выдать доступ».", "", "## Отчёт", "", "Актуальный список устройств, статусы и оставшееся время:", "", "[Открыть отчёт по доступам](REPORT.md)", "", "Отчёт обновляется автоматически каждый час и после изменения списка доступов."]
+          open("README.md", "w", encoding="utf-8").write("\n".join(index) + "\n")
           git = ["git", "-c", "user.name=auri", "-c", "user.email=auri@users.noreply.github.com"]
-          subprocess.run(["git", "add", "list.txt", "README.md"], check=True)
+          subprocess.run(["git", "add", "list.txt", "README.md", "REPORT.md"], check=True)
           if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode:
-              subprocess.run(git + ["commit", "-m", "access"], check=True)
+              subprocess.run(git + ["commit", "-m", "update access report"], check=True)
               subprocess.run(git + ["push"], check=True)
